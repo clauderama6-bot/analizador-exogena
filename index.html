@@ -1,0 +1,502 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Analizador de Exógena — Obligación de Declarar Renta (Personas Naturales)</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --azul:#0b3d66; --azul2:#155e94; --gris:#f4f6f8; --borde:#d8dee5;
+    --verde:#1a7f4b; --rojo:#b3261e; --ambar:#b26a00; --tinta:#212529;
+  }
+  *{box-sizing:border-box}
+  body{font-family:'Segoe UI',system-ui,Arial,sans-serif;margin:0;background:var(--gris);color:var(--tinta);font-size:14px}
+  header{background:var(--azul);color:#fff;padding:18px 28px}
+  header h1{margin:0;font-size:20px}
+  header p{margin:4px 0 0;font-size:13px;opacity:.85}
+  main{max-width:1250px;margin:0 auto;padding:20px}
+  .card{background:#fff;border:1px solid var(--borde);border-radius:8px;padding:18px 20px;margin-bottom:18px}
+  .card h2{margin:0 0 12px;font-size:16px;color:var(--azul)}
+  .fila{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+  select,input[type=file],button{font:inherit;padding:7px 10px;border:1px solid var(--borde);border-radius:6px;background:#fff}
+  button{cursor:pointer}
+  button.primario{background:var(--azul2);color:#fff;border-color:var(--azul2)}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{border:1px solid var(--borde);padding:6px 8px;text-align:left;vertical-align:top}
+  th{background:#eef2f6;color:var(--azul);font-weight:600}
+  td.num,th.num{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+  .pill{display:inline-block;padding:2px 8px;border-radius:12px;font-size:11px;font-weight:600}
+  .ok{background:#e4f3ea;color:var(--verde)} .no{background:#fbe9e7;color:var(--rojo)} .warn{background:#fff3e0;color:var(--ambar)}
+  .veredicto{padding:16px 20px;border-radius:8px;font-size:17px;font-weight:700;text-align:center;margin-bottom:14px}
+  .v-obligado{background:#fbe9e7;color:var(--rojo);border:2px solid var(--rojo)}
+  .v-noobligado{background:#e4f3ea;color:var(--verde);border:2px solid var(--verde)}
+  .v-pendiente{background:#eef2f6;color:var(--azul);border:2px dashed var(--azul2)}
+  .criterios{display:grid;grid-template-columns:repeat(auto-fit,minmax(215px,1fr));gap:12px}
+  .criterio{border:1px solid var(--borde);border-radius:8px;padding:12px}
+  .criterio h3{margin:0 0 6px;font-size:12.5px;color:var(--azul)}
+  .criterio .valor{font-size:16px;font-weight:700}
+  .criterio .tope{font-size:11.5px;color:#666}
+  .barra{height:7px;background:#e7ebef;border-radius:4px;margin-top:8px;overflow:hidden}
+  .barra i{display:block;height:100%;border-radius:4px}
+  .nota{font-size:12px;color:#555;background:#f8f9fb;border-left:3px solid var(--azul2);padding:8px 12px;margin-top:10px}
+  details{margin-top:4px} summary{cursor:pointer;color:var(--azul2);font-size:12px}
+  .drop{border:2px dashed var(--azul2);border-radius:8px;padding:26px;text-align:center;color:var(--azul2);background:#f4f9fd;cursor:pointer}
+  .drop.activo{background:#e2f0fa}
+  .oculto{display:none}
+  .subtabla td{background:#fbfcfd;font-size:12px}
+  tr.excluida td{opacity:.45;text-decoration:line-through}
+  .leyenda{font-size:12px;color:#555;margin-top:8px}
+  .meta{background:#eef6fc;border:1px solid #cfe4f2;border-radius:8px;padding:10px 14px;font-size:13px;margin-top:10px}
+  footer{max-width:1250px;margin:0 auto;padding:0 20px 30px;font-size:11.5px;color:#666}
+  @media print{ .no-print{display:none} body{background:#fff} .card{border:none;padding:8px 0} }
+</style>
+</head>
+<body>
+<header>
+  <h1>Analizador de Información Exógena — Obligación de Declarar Renta</h1>
+  <p>Personas naturales · Años gravables 2022 a 2025 · Compatible con "Consulta de información reportada por terceros" de la DIAN</p>
+</header>
+<main>
+
+<!-- PASO 1: AÑO -->
+<div class="card no-print">
+  <h2>1. Año gravable y topes aplicables</h2>
+  <div class="fila">
+    <label><strong>Año gravable:</strong>
+      <select id="anio">
+        <option value="2025" selected>2025 (se declara en 2026)</option>
+        <option value="2024">2024 (se declaró en 2025)</option>
+        <option value="2023">2023 (se declaró en 2024)</option>
+        <option value="2022">2022 (se declaró en 2023)</option>
+      </select>
+    </label>
+    <span id="uvtInfo" style="font-size:13px;color:#555"></span>
+  </div>
+  <div style="overflow-x:auto;margin-top:12px">
+    <table id="tablaTopes"></table>
+  </div>
+</div>
+
+<!-- PASO 2: ARCHIVO -->
+<div class="card no-print">
+  <h2>2. Cargar archivo de exógena (Excel descargado del portal DIAN)</h2>
+  <div class="drop" id="zonaDrop">
+    Arrastre aquí el archivo <strong>.xlsx / .xls</strong> de "Consulta de información reportada por terceros",<br>o haga clic para seleccionarlo.
+    <input type="file" id="archivo" accept=".xlsx,.xls,.csv" style="display:none">
+  </div>
+  <div id="infoArchivo" class="leyenda"></div>
+  <div id="metaConsulta" class="meta oculto"></div>
+  <div class="nota">La herramienta usa la columna <strong>"Uso declaración Sugerida"</strong> del reporte DIAN (Tope 1 a Tope 5, R29/R30) para clasificar cada registro. Si un registro no trae esa sugerencia, se clasifica por palabras clave del "Detalle". El año gravable se detecta automáticamente del archivo. <strong>Revise y ajuste la clasificación</strong> antes de concluir.</div>
+</div>
+
+<!-- PASO 3: CLASIFICACIÓN -->
+<div class="card oculto" id="cardClasificacion">
+  <h2>3. Clasificación de conceptos reportados</h2>
+  <div class="leyenda">Cambie la categoría con el selector si no está de acuerdo con la sugerencia. Desmarque grupos o registros individuales para excluir duplicados o valores que no correspondan. Categorías <em>informativas</em> (deudas, no computa) no suman a los topes.</div>
+  <div style="overflow-x:auto;margin-top:10px">
+    <table id="tablaGrupos">
+      <thead>
+        <tr><th class="no-print">Incluir</th><th>Detalle (concepto reportado)</th><th class="num">Registros</th><th class="num">Valor total</th><th>Categoría (criterio)</th><th class="no-print">Detalle registros</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- PASO 4: RESULTADO -->
+<div class="card oculto" id="cardResultado">
+  <h2>4. Resultado del análisis</h2>
+  <label class="no-print" style="display:block;margin-bottom:12px">
+    <input type="checkbox" id="chkIva"> ¿La persona fue <strong>responsable de IVA</strong> (régimen de responsabilidad) al cierre del año gravable?
+  </label>
+  <div id="veredicto" class="veredicto v-pendiente">Cargue el archivo para ver el resultado</div>
+  <div id="plazoBox" class="meta oculto" style="margin-bottom:14px">
+    <div class="fila">
+      <label><strong>Últimos 2 dígitos del NIT/cédula (sin dígito de verificación):</strong>
+        <input type="text" id="digitos" maxlength="2" size="3" style="font:inherit;padding:5px 8px;border:1px solid var(--borde);border-radius:6px;text-align:center">
+      </label>
+      <span id="plazoTexto" style="font-size:13.5px"></span>
+    </div>
+  </div>
+  <div class="criterios" id="criterios"></div>
+  <div id="cardResumenDian" class="oculto" style="margin-top:16px">
+    <h2 style="font-size:14px;color:var(--azul)">Comparación: sumatoria DIAN vs. sumatoria de la herramienta</h2>
+    <div style="overflow-x:auto"><table id="tablaResumenDian"></table></div>
+  </div>
+  <div id="notasResultado"></div>
+  <div class="fila no-print" style="margin-top:14px">
+    <button class="primario" onclick="window.print()">Imprimir / Guardar PDF del análisis</button>
+  </div>
+</div>
+
+</main>
+<footer>
+  <p><strong>Fundamento legal:</strong> artículos 592, 593 y 594-3 del Estatuto Tributario y decreto de plazos de cada vigencia. Basta con superar <u>uno solo</u> de los topes (o ser responsable de IVA) para quedar obligado a declarar. Para el AG 2025 los vencimientos van del 12 de agosto al 26 de octubre de 2026, según los dos últimos dígitos del NIT/cédula.</p>
+  <p><strong>Advertencia profesional:</strong> como lo indica el propio reporte DIAN, la exógena NO ES INDISPENSABLE y NO REEMPLAZA la realidad económica del contribuyente: puede contener errores, omisiones o duplicidades y no lo exonera de declarar los valores totales que correspondan. Aun sin estar obligado, puede convenir declarar voluntariamente (art. 6 E.T.) cuando existen retenciones a favor. Esta herramienta es de apoyo y no constituye asesoría tributaria definitiva.</p>
+</footer>
+
+<script>
+/* ================= PARÁMETROS POR AÑO ================= */
+const PARAMS = {
+  2025:{uvt:49799, declaraEn:2026},
+  2024:{uvt:47065, declaraEn:2025},
+  2023:{uvt:42412, declaraEn:2024},
+  2022:{uvt:38004, declaraEn:2023}
+};
+/* Calendario tributario 2026 — Renta personas naturales AG 2025 (dos últimos dígitos NIT/cédula) */
+const CALENDARIO = {
+  2025:[
+    ['01-02','2026-08-12'],['03-04','2026-08-13'],['05-06','2026-08-14'],['07-08','2026-08-18'],['09-10','2026-08-19'],
+    ['11-12','2026-08-20'],['13-14','2026-08-21'],['15-16','2026-08-24'],['17-18','2026-08-25'],['19-20','2026-08-26'],
+    ['21-22','2026-08-27'],['23-24','2026-08-28'],['25-26','2026-08-31'],
+    ['27-28','2026-09-01'],['29-30','2026-09-02'],['31-32','2026-09-03'],['33-34','2026-09-04'],['35-36','2026-09-07'],
+    ['37-38','2026-09-08'],['39-40','2026-09-09'],['41-42','2026-09-10'],['43-44','2026-09-11'],['45-46','2026-09-14'],
+    ['47-48','2026-09-15'],['49-50','2026-09-16'],['51-52','2026-09-17'],['53-54','2026-09-18'],['55-56','2026-09-21'],
+    ['57-58','2026-09-22'],['59-60','2026-09-23'],['61-62','2026-09-24'],['63-64','2026-09-25'],['65-66','2026-09-28'],
+    ['67-68','2026-10-01'],['69-70','2026-10-02'],['71-72','2026-10-05'],['73-74','2026-10-06'],['75-76','2026-10-07'],
+    ['77-78','2026-10-08'],['79-80','2026-10-09'],['81-82','2026-10-13'],['83-84','2026-10-14'],['85-86','2026-10-15'],
+    ['87-88','2026-10-16'],['89-90','2026-10-19'],['91-92','2026-10-20'],['93-94','2026-10-21'],['95-96','2026-10-22'],
+    ['97-98','2026-10-23'],['99-00','2026-10-26']
+  ]
+};
+function fechaVencimiento(anio, dosDigitos){
+  const cal=CALENDARIO[anio]; if(!cal) return null;
+  const d=dosDigitos.padStart(2,'0');
+  const fila=cal.find(([rango])=>{ const [a,b]=rango.split('-'); return d===a||d===b; });
+  return fila ? {rango:fila[0], fecha:new Date(fila[1]+'T00:00:00')} : null;
+}
+const CRITERIOS = [
+  {id:'ingresos',      topeDian:1, nombre:'Tope 1 · Ingresos brutos del año', uvt:1400, desc:'Pagos o abonos en cuenta reportados por terceros'},
+  {id:'patrimonio',    topeDian:2, nombre:'Tope 2 · Patrimonio bruto a 31 dic', uvt:4500, desc:'Saldos bancarios, cuentas por cobrar, inversiones, bienes'},
+  {id:'tarjeta',       topeDian:3, nombre:'Tope 3 · Consumos tarjeta crédito', uvt:1400, desc:'Consumos con TC (la DIAN puede incluir débito: revisar)'},
+  {id:'consignaciones',topeDian:4, nombre:'Tope 4 · Consignaciones, depósitos e inversiones', uvt:1400, desc:'Movimientos crédito en cuentas + inversiones financieras'},
+  {id:'compras',       topeDian:5, nombre:'Tope 5 · Compras y consumos totales', uvt:1400, desc:'Compras en factura electrónica y otras compras'}
+];
+const CAT_INFORMATIVAS = [
+  {id:'retenciones', nombre:'Retenciones practicadas (informativo)'},
+  {id:'deudas',      nombre:'Deudas / cuentas por pagar (informativo)'},
+  {id:'nocomputa',   nombre:'No computa / Ignorar'}
+];
+const fmt = n => '$ ' + Math.round(n).toLocaleString('es-CO');
+
+/* ================= CLASIFICADOR ================= */
+function normalizar(s){ return (s||'').toString().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g,''); }
+
+// 1º: columna "Uso declaración Sugerida" del reporte DIAN
+function clasificarUso(uso){
+  const u = normalizar(uso);
+  if(!u) return null;
+  const m = u.match(/tope\s*([1-5])/);
+  if(m){
+    const c = CRITERIOS.find(c=>c.topeDian===+m[1]);
+    if(c) return c.id;
+  }
+  if(/r30|deuda/.test(u) && !/r29|patrimonio bruto/.test(u)) return 'deudas';
+  if(/r29|patrimonio/.test(u)) return 'patrimonio';
+  if(/ingreso/.test(u)) return 'ingresos';
+  if(/retencion/.test(u)) return 'retenciones';
+  return null;
+}
+// 2º: respaldo por palabras clave sobre el "Detalle"
+function clasificarDetalle(concepto){
+  const c = normalizar(concepto);
+  if (/tarjeta/.test(c)) return 'tarjeta';
+  if (/retencion|retenido|retefuente|autorretencion|rete iva|reteiva|reteica/.test(c)) return 'retenciones';
+  if (/por pagar|deuda|pasivo/.test(c)) return 'deudas';
+  if (/naturaleza credito|consignacion|movimiento/.test(c)) return 'consignaciones';
+  if (/saldo|patrimonial|aporte|accion|titulo|cdt|inversion|avaluo|fiducia|fondo|por cobrar/.test(c)) return 'patrimonio';
+  if (/compra|adquisicion(?!es no obligados)/.test(c)) return 'compras';
+  if (/pago|abono|salario|honorario|comision|servicio|arrendamiento|rendimiento|interes|dividendo|enajenacion|venta|ingreso|emolumento|pension|cesantia|indemnizacion|premio|loteria|compensacion|viatico/.test(c)) return 'ingresos';
+  return 'nocomputa';
+}
+function clasificar(detalle, uso){
+  return clasificarUso(uso) || clasificarDetalle(detalle);
+}
+
+/* ================= PARSEO DEL EXCEL ================= */
+let grupos = [];        // {concepto, categoria, filas:[{informante,nit,infoAd,valor,incluida}], incluido}
+let resumenDian = {};   // {1: valor, 2: valor, ...} filas "Tope N - ..." del reporte
+let meta = {};          // {anio, nombre, identificacion}
+
+function aNumero(x){
+  if(typeof x==='number') return isFinite(x)?Math.abs(x):0;
+  if(!x) return 0;
+  let s=x.toString().replace(/[^0-9.,-]/g,'');
+  if(!s) return 0;
+  if(/,\d{1,2}$/.test(s)) s=s.replace(/\./g,'').replace(',','.');
+  else s=s.replace(/[.,](?=\d{3}\b)/g,'').replace(',','.');
+  const n=parseFloat(s);
+  return isFinite(n)?Math.abs(n):0;
+}
+
+function parsearLibro(wb){
+  const registros=[];
+  resumenDian={}; meta={};
+  wb.SheetNames.forEach(nombre=>{
+    const filas=XLSX.utils.sheet_to_json(wb.Sheets[nombre],{header:1,defval:''});
+    // Metadatos del encabezado del reporte DIAN
+    filas.slice(0,15).forEach(f=>{
+      const t=normalizar(f.join(' '));
+      if(/an?o al que se refiere/.test(t)){ const v=f.find(x=>/^\d{4}$/.test((x||'').toString().trim())); if(v) meta.anio=+v; }
+      if(/nombres\s*\/\s*razon social/.test(t)){ const v=f.filter(x=>x && !/nombres/i.test(x)).pop(); if(v) meta.nombre=v; }
+      if(/^identificacion:/.test(t.trim())||/identificacion:/.test(t)){ const v=f.find(x=>/^\d{5,}$/.test((x||'').toString().trim())); if(v) meta.identificacion=v; }
+    });
+    // Detectar fila de encabezados: contiene "detalle" o "concepto" y "valor"
+    let hIdx=-1, cols={};
+    for(let i=0;i<Math.min(filas.length,40);i++){
+      const f = filas[i].map(x=>normalizar(x));
+      const iDet = f.findIndex(x=>/^detalle$|concepto/.test(x));
+      const iVal = f.findIndex(x=>/^valor/.test(x) && !/retenc/.test(x));
+      if(iDet>=0 && iVal>=0){
+        hIdx=i;
+        cols.detalle=iDet; cols.valor=iVal;
+        cols.uso = f.findIndex(x=>/uso.*(declaracion|sugerid)|sugerid/.test(x));
+        cols.info = f.findIndex(x=>/informacion\s*adicional/.test(x));
+        cols.nit = f.findIndex(x=>/^nit/.test(x));                    // primer NIT = persona que reporta
+        cols.nombre = f.findIndex(x=>/nombre|razon/.test(x));         // primer nombre = persona que reporta
+        break;
+      }
+    }
+    if(hIdx<0) return;
+    for(let i=hIdx+1;i<filas.length;i++){
+      const f=filas[i];
+      const detalle=(f[cols.detalle]||'').toString().trim();
+      if(!detalle) continue;
+      const nit = cols.nit>=0 ? (f[cols.nit]||'').toString().trim() : '';
+      // Filas de gran total sin informante (no confundir con "Total consumos con tarjeta..." que sí trae NIT)
+      if(/^total/i.test(detalle) && !nit) continue;
+      const valor = aNumero(f[cols.valor]);
+      // Filas de resumen de la DIAN: "Tope 1 - Ingresos", sin NIT informante
+      const mTope = detalle.match(/^tope\s*([1-5])\b/i);
+      if(mTope && !nit){ resumenDian[+mTope[1]]=valor; continue; }
+      const uso = cols.uso>=0 ? (f[cols.uso]||'').toString().trim() : '';
+      registros.push({
+        concepto: detalle,
+        nit,
+        informante: cols.nombre>=0 ? (f[cols.nombre]||'').toString().trim() : '',
+        infoAd: cols.info>=0 ? (f[cols.info]||'').toString().replace(/\s+/g,' ').trim() : '',
+        uso, valor,
+        cat: clasificar(detalle, uso)
+      });
+    }
+  });
+  return registros;
+}
+
+function agrupar(registros){
+  const mapa={};
+  registros.forEach(r=>{
+    const clave=r.cat+'||'+r.concepto;
+    if(!mapa[clave]) mapa[clave]={concepto:r.concepto, categoria:r.cat, filas:[], incluido:true};
+    mapa[clave].filas.push({...r, incluida:true});
+  });
+  return Object.values(mapa).sort((a,b)=> total(b)-total(a));
+}
+const total = g => g.filas.reduce((s,f)=> s + (f.incluida?f.valor:0), 0);
+
+/* ================= INTERFAZ ================= */
+const $ = id => document.getElementById(id);
+
+function pintarTopes(){
+  const p=PARAMS[$('anio').value];
+  $('uvtInfo').textContent = `UVT ${$('anio').value}: ${fmt(p.uvt)} — Declaración se presenta en ${p.declaraEn}`;
+  let html='<tr><th>Criterio (basta superar uno)</th><th class="num">Tope en UVT</th><th class="num">Tope en pesos</th></tr>';
+  CRITERIOS.forEach(c=>{
+    html+=`<tr><td>${c.nombre} <span style="color:#888">— ${c.desc}</span></td><td class="num">${c.uvt.toLocaleString('es-CO')} UVT</td><td class="num">${fmt(c.uvt*p.uvt)}</td></tr>`;
+  });
+  html+=`<tr><td>Responsable de IVA al cierre del año</td><td class="num">—</td><td class="num">Aplica sin tope</td></tr>`;
+  $('tablaTopes').innerHTML=html;
+}
+
+function pintarGrupos(){
+  const tb=$('tablaGrupos').querySelector('tbody');
+  tb.innerHTML='';
+  const cats=[...CRITERIOS.map(c=>({id:c.id,nombre:c.nombre})), ...CAT_INFORMATIVAS];
+  grupos.forEach((g,gi)=>{
+    const tr=document.createElement('tr');
+    if(!g.incluido) tr.className='excluida';
+    const opciones=cats.map(c=>`<option value="${c.id}" ${g.categoria===c.id?'selected':''}>${c.nombre}</option>`).join('');
+    tr.innerHTML=`
+      <td class="no-print" style="text-align:center"><input type="checkbox" ${g.incluido?'checked':''} onchange="toggleGrupo(${gi},this.checked)"></td>
+      <td>${g.concepto}</td>
+      <td class="num">${g.filas.length}</td>
+      <td class="num">${fmt(total(g))}</td>
+      <td><select onchange="cambiarCategoria(${gi},this.value)" style="max-width:280px">${opciones}</select></td>
+      <td class="no-print"><details><summary>Ver ${g.filas.length} registro(s)</summary></details></td>`;
+    const det=tr.querySelector('details');
+    const sub=document.createElement('table');
+    sub.className='subtabla';
+    sub.innerHTML='<tr><th>Incl.</th><th>NIT reporta</th><th>Persona que reporta</th><th>Información adicional</th><th class="num">Valor</th></tr>';
+    g.filas.forEach((f,fi)=>{
+      const r=document.createElement('tr');
+      if(!f.incluida) r.className='excluida';
+      r.innerHTML=`<td style="text-align:center"><input type="checkbox" ${f.incluida?'checked':''} onchange="toggleFila(${gi},${fi},this.checked)"></td>
+        <td>${f.nit||'—'}</td><td>${f.informante||'—'}</td><td style="max-width:420px">${f.infoAd||'—'}</td><td class="num">${fmt(f.valor)}</td>`;
+      sub.appendChild(r);
+    });
+    det.appendChild(sub);
+    tb.appendChild(tr);
+  });
+}
+
+function toggleGrupo(gi,v){ grupos[gi].incluido=v; grupos[gi].filas.forEach(f=>f.incluida=v); pintarGrupos(); calcular(); }
+function toggleFila(gi,fi,v){ grupos[gi].filas[fi].incluida=v; grupos[gi].incluido = grupos[gi].filas.some(f=>f.incluida); pintarGrupos(); calcular(); }
+function cambiarCategoria(gi,cat){ grupos[gi].categoria=cat; grupos[gi].filas.forEach(f=>f.cat=cat); calcular(); }
+
+function calcular(){
+  const p=PARAMS[$('anio').value];
+  const sumas={}; CRITERIOS.forEach(c=>sumas[c.id]=0);
+  let retenciones=0, deudas=0;
+  grupos.forEach(g=>{
+    const t=total(g);
+    if(!t) return;
+    if(sumas[g.categoria]!==undefined) sumas[g.categoria]+=t;
+    else if(g.categoria==='retenciones') retenciones+=t;
+    else if(g.categoria==='deudas') deudas+=t;
+  });
+  let superados=[];
+  let html='';
+  CRITERIOS.forEach(c=>{
+    const tope=c.uvt*p.uvt, val=sumas[c.id], pct=Math.min(100, tope? val/tope*100 : 0);
+    const supera=val>=tope;
+    if(supera) superados.push(c.nombre);
+    html+=`<div class="criterio">
+      <h3>${c.nombre}</h3>
+      <div class="valor">${fmt(val)}</div>
+      <div class="tope">Tope: ${fmt(tope)} (${c.uvt.toLocaleString('es-CO')} UVT) · ${(val/tope*100).toFixed(1)}%</div>
+      <div class="barra"><i style="width:${pct}%;background:${supera?'var(--rojo)':(pct>80?'var(--ambar)':'var(--verde)')}"></i></div>
+      <div style="margin-top:6px"><span class="pill ${supera?'no':'ok'}">${supera?'SUPERA EL TOPE':'No supera'}</span></div>
+    </div>`;
+  });
+  $('criterios').innerHTML=html;
+
+  // Comparación con la sumatoria propia de la DIAN (si el archivo la trae)
+  if(Object.keys(resumenDian).length && !window.soloResumen){
+    $('cardResumenDian').classList.remove('oculto');
+    let h='<tr><th>Criterio</th><th class="num">Sumatoria DIAN (reporte)</th><th class="num">Sumatoria herramienta</th><th class="num">Diferencia</th><th class="num">Tope</th></tr>';
+    CRITERIOS.forEach(c=>{
+      const d=resumenDian[c.topeDian]; if(d===undefined) return;
+      const v=sumas[c.id], dif=v-d, tope=c.uvt*p.uvt;
+      h+=`<tr><td>${c.nombre}</td><td class="num">${fmt(d)}</td><td class="num">${fmt(v)}</td>
+        <td class="num">${Math.abs(dif)<10?'—':(dif>0?'+':'')+fmt(dif).replace('$ ','$ ')}</td><td class="num">${fmt(tope)}</td></tr>`;
+    });
+    $('tablaResumenDian').innerHTML=h;
+  } else {
+    $('cardResumenDian').classList.add('oculto');
+  }
+
+  const iva=$('chkIva').checked;
+  const v=$('veredicto');
+  if(superados.length||iva){
+    v.className='veredicto v-obligado';
+    const motivos=[...superados]; if(iva) motivos.push('Responsable de IVA');
+    v.innerHTML=`OBLIGADO a presentar declaración de renta AG ${$('anio').value}<br><span style="font-size:13px;font-weight:400">Motivo(s): ${motivos.join(' · ')}</span>`;
+  } else if(grupos.length){
+    v.className='veredicto v-noobligado';
+    v.innerHTML=`NO OBLIGADO a declarar por el AG ${$('anio').value} según la exógena cargada<br><span style="font-size:13px;font-weight:400">Ningún criterio supera los topes y no es responsable de IVA</span>`;
+  } else {
+    v.className='veredicto v-pendiente';
+    v.textContent='Cargue el archivo para ver el resultado';
+  }
+
+  pintarPlazo(superados.length>0||iva);
+
+  let notas='';
+  const difIng = Object.keys(resumenDian).length && resumenDian[1]!==undefined && Math.abs(sumas.ingresos-resumenDian[1])>=10;
+  if(difIng) notas+=`<div class="nota"><strong>Diferencia en ingresos vs. sumatoria DIAN.</strong> Suele deberse a registros que la DIAN no incluye en su propio "Tope 1" (p. ej. ingresos por documento soporte de no obligados a facturar). Para efectos del tope legal de ingresos brutos, en principio sí computan: revise la clasificación y decida con criterio profesional.</div>`;
+  if(sumas.consignaciones>0) notas+=`<div class="nota"><strong>Tope 4 (consignaciones):</strong> la DIAN suma los movimientos crédito de todas las cuentas. Verifique si incluye <em>traslados entre cuentas propias</em>, préstamos recibidos o devoluciones, que inflan el indicador sin ser ingresos. La obligación de declarar por este criterio se genera aunque las consignaciones no sean ingresos propios (art. 594-3 E.T.), pero conviene documentar el origen para la depuración de la declaración.</div>`;
+  if(sumas.tarjeta>0) notas+=`<div class="nota"><strong>Tope 3 (tarjetas):</strong> el reporte DIAN puede incluir consumos con tarjeta <em>débito</em> (concepto 1023). El literal b) del art. 594-3 E.T. se refiere a consumos con tarjeta de <em>crédito</em>; los consumos débito encajarían en "compras y consumos totales". Revise la "Información adicional" (clase de tarjeta) si el valor está cerca del tope.</div>`;
+  if(retenciones>0) notas+=`<div class="nota"><strong>Retenciones reportadas: ${fmt(retenciones)}.</strong> ${superados.length?'Verifíquelas contra certificados para imputarlas en la declaración.':'Aunque no esté obligado, puede convenir declarar voluntariamente (art. 6 E.T.) para recuperar retenciones vía saldo a favor.'}</div>`;
+  if(deudas>0) notas+=`<div class="nota"><strong>Deudas/pasivos reportados: ${fmt(deudas)}.</strong> No computan para los topes, pero son relevantes para el patrimonio líquido y la renta por comparación patrimonial.</div>`;
+  const cerca=CRITERIOS.filter(c=>{const t=c.uvt*p.uvt; return sumas[c.id]<t && sumas[c.id]>=t*0.9;});
+  if(cerca.length) notas+=`<div class="nota"><strong>Atención:</strong> ${cerca.map(c=>c.nombre).join(', ')} está(n) por encima del 90% del tope. La exógena puede estar incompleta (terceros que no reportan); confirme con extractos y certificados antes de concluir que no está obligado.</div>`;
+  notas+=`<div class="nota">Como advierte el propio reporte, la exógena no incluye necesariamente todo (ingresos de terceros no obligados a reportar, efectivo, activos en el exterior, vehículos e inmuebles). El resultado "NO OBLIGADO" solo es válido si la información es completa frente a la realidad económica del contribuyente.</div>`;
+  $('notasResultado').innerHTML=notas;
+}
+
+/* ================= PLAZO PARA DECLARAR ================= */
+const MESES=['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+function pintarPlazo(obligado){
+  const anio=+$('anio').value;
+  const box=$('plazoBox'), txt=$('plazoTexto');
+  if(!grupos.length){ box.classList.add('oculto'); return; }
+  box.classList.remove('oculto');
+  const dig=($('digitos').value||'').replace(/\D/g,'');
+  if(!CALENDARIO[anio]){
+    txt.innerHTML=`<span class="pill warn">Plazo vencido</span> El plazo para declarar el AG ${anio} ya venció (calendario de ${PARAMS[anio].declaraEn}). ${obligado?'Si no declaró, la presentación es <strong>extemporánea</strong>: liquide sanción (arts. 641-642 E.T., mínima 10 UVT del año de presentación) e intereses moratorios sobre el impuesto a cargo.':''}`;
+    return;
+  }
+  if(dig.length<2){ txt.innerHTML='Digite los dos últimos dígitos para calcular la fecha de vencimiento.'; return; }
+  const p=fechaVencimiento(anio,dig);
+  if(!p){ txt.innerHTML='<span class="pill warn">Dígitos no encontrados en el calendario</span>'; return; }
+  const f=p.fecha;
+  const fechaTxt=`${f.getDate()} de ${MESES[f.getMonth()]} de ${f.getFullYear()}`;
+  const hoy=new Date(); hoy.setHours(0,0,0,0);
+  const dias=Math.round((f-hoy)/86400000);
+  let estado;
+  if(dias>30) estado=`<span class="pill ok">Faltan ${dias} días</span>`;
+  else if(dias>=0) estado=`<span class="pill warn">${dias===0?'¡Vence HOY!':'Faltan solo '+dias+' días'}</span>`;
+  else estado=`<span class="pill no">Venció hace ${-dias} días</span> Presentación extemporánea: sanción (arts. 641-642 E.T.) e intereses moratorios.`;
+  txt.innerHTML=`${obligado?'<strong>Vencimiento para declarar y pagar:</strong>':'Si decide declarar voluntariamente, el plazo de referencia es:'} ${fechaTxt} (dígitos ${p.rango}) &nbsp;${estado}`;
+}
+$('digitos').addEventListener('input',()=>calcular());
+
+/* ================= CARGA DE ARCHIVO ================= */
+function procesarArchivo(file){
+  const lector=new FileReader();
+  lector.onload=e=>{
+    try{
+      const wb=XLSX.read(new Uint8Array(e.target.result),{type:'array'});
+      const registros=parsearLibro(wb);
+      let soloResumen=false;
+      // Respaldo: el reporte trae sumatorias "Tope N" pero ningún detalle por tercero
+      if(!registros.length && Object.keys(resumenDian).length){
+        soloResumen=true;
+        Object.entries(resumenDian).forEach(([k,valor])=>{
+          const c=CRITERIOS.find(c=>c.topeDian===+k);
+          if(c && valor>0) registros.push({
+            concepto:`Sumatoria oficial DIAN — ${c.nombre}`,
+            nit:'', informante:'DIAN (fila de resumen del reporte)',
+            infoAd:'El archivo no incluye detalle por tercero', uso:'', valor, cat:c.id
+          });
+        });
+      }
+      if(!registros.length){
+        $('infoArchivo').innerHTML='<span class="pill no">No se encontraron registros</span> No se detectó la tabla de datos (columnas "Detalle"/"Concepto" y "Valor"). Verifique que sea el Excel de consulta de exógena de la DIAN, sin modificar encabezados.';
+        return;
+      }
+      window.soloResumen=soloResumen;
+      grupos=agrupar(registros);
+      // Año detectado en el archivo
+      if(meta.anio && PARAMS[meta.anio]){ $('anio').value=String(meta.anio); pintarTopes(); }
+      // Dos últimos dígitos de la identificación detectada (sin DV) para el plazo
+      if(meta.identificacion){ const d=meta.identificacion.replace(/\D/g,''); if(d.length>=2) $('digitos').value=d.slice(-2); }
+      $('infoArchivo').innerHTML= soloResumen
+        ? `<span class="pill warn">Archivo sin detalle por tercero</span> <strong>${file.name}</strong>: se usaron las sumatorias oficiales DIAN (${registros.length} tope(s) con valor). Los topes ausentes no necesariamente son cero: verifique con el cliente.`
+        : `<span class="pill ok">Archivo leído</span> <strong>${file.name}</strong>: ${registros.length} registros en ${grupos.length} conceptos${Object.keys(resumenDian).length?' · incluye sumatoria oficial DIAN (Topes 1-5)':''}.`;
+      $('metaConsulta').classList.toggle('oculto', !(meta.nombre||meta.anio));
+      $('metaConsulta').innerHTML = `<strong>Consultante:</strong> ${meta.nombre||'—'} &nbsp;·&nbsp; <strong>Identificación:</strong> ${meta.identificacion||'—'} &nbsp;·&nbsp; <strong>Año gravable del reporte:</strong> ${meta.anio||'—'}${meta.anio&&!PARAMS[meta.anio]?' <span class="pill warn">Año fuera del rango 2022-2025: seleccione manualmente</span>':''}`;
+      $('cardClasificacion').classList.remove('oculto');
+      $('cardResultado').classList.remove('oculto');
+      pintarGrupos(); calcular();
+      $('cardClasificacion').scrollIntoView({behavior:'smooth'});
+    }catch(err){
+      $('infoArchivo').innerHTML='<span class="pill no">Error</span> No fue posible leer el archivo: '+err.message;
+    }
+  };
+  lector.readAsArrayBuffer(file);
+}
+const zona=$('zonaDrop');
+zona.addEventListener('click',()=>$('archivo').click());
+$('archivo').addEventListener('change',e=>{ if(e.target.files[0]) procesarArchivo(e.target.files[0]); });
+['dragover','dragenter'].forEach(ev=>zona.addEventListener(ev,e=>{e.preventDefault();zona.classList.add('activo');}));
+['dragleave','drop'].forEach(ev=>zona.addEventListener(ev,e=>{e.preventDefault();zona.classList.remove('activo');}));
+zona.addEventListener('drop',e=>{ if(e.dataTransfer.files[0]) procesarArchivo(e.dataTransfer.files[0]); });
+
+$('anio').addEventListener('change',()=>{ pintarTopes(); calcular(); });
+$('chkIva').addEventListener('change',calcular);
+pintarTopes();
+</script>
+</body>
+</html>
